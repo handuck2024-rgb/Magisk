@@ -518,7 +518,7 @@ abstract class MagiskInstallImpl protected constructor(
      * into /system/etc/magisk and install setup-magisk.sh + magisk.rc (init.rc hooks).
      * This works on LXC/container environments where /dev/block is inaccessible.
      */
-    private fun systemInstall(): Boolean {
+    protected fun systemInstall(): Boolean {
         console.add("- Installing in System mode")
         if (!extractFiles())
             return false
