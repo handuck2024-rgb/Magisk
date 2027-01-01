@@ -385,9 +385,39 @@ find_boot_image() {
   else
     BOOTIMAGE=$(find_block ramdisk recovery_ramdisk kern-a android_boot kernel bootimg init_boot boot lnx boot_a)
   fi
+  # Verify the detected path actually exists
+  if [ ! -z $BOOTIMAGE ] && [ ! -e $BOOTIMAGE ]; then
+    BOOTIMAGE=
+  fi
   if [ -z $BOOTIMAGE ]; then
     # Lets see what fstabs tells me
     BOOTIMAGE=$(grep -v '#' /etc/*fstab* | grep -E '/boot(img)?[^a-zA-Z]' | grep -oE '/dev/[a-zA-Z0-9_./-]*' | head -n 1)
+  fi
+  # Verify the fstab-derived path actually exists
+  if [ ! -z $BOOTIMAGE ] && [ ! -e $BOOTIMAGE ]; then
+    BOOTIMAGE=
+  fi
+  # Fallback to standard by-name symlinks (A/B and GPT partition tables)
+  if [ -z $BOOTIMAGE ]; then
+    for CAND in /dev/block/by-name/boot$SLOT /dev/block/by-name/boot /dev/block/bootdevice/by-name/boot$SLOT /dev/block/bootdevice/by-name/boot; do
+      if [ -e $CAND ]; then
+        BOOTIMAGE=$(readlink -f $CAND)
+        [ -z $BOOTIMAGE ] && BOOTIMAGE=$CAND
+        break
+      fi
+    done
+  fi
+  # Last resort: scan sysfs for a block device whose PARTNAME is boot
+  if [ -z $BOOTIMAGE ]; then
+    for UEVENT in /sys/dev/block/*/uevent; do
+      PARTNAME=$(grep_prop PARTNAME $UEVENT)
+      if [ "$(toupper boot)" = "$(toupper $PARTNAME)" ]; then
+        DEVNAME=$(grep_prop DEVNAME $UEVENT)
+        BOOTIMAGE=/dev/block/$DEVNAME
+        [ -e $BOOTIMAGE ] || BOOTIMAGE=
+        break
+      fi
+    done
   fi
 }
 
