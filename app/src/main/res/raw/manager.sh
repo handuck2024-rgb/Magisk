@@ -71,6 +71,256 @@ direct_install() {
   return 0
 }
 
+mount_system(){
+  mount -o "$@",remount / 2>/dev/null
+  mount -o "$@",remount /system 2>/dev/null
+  mount -o remount,"$@" /dev/block/bootdevice/by-name/system /system 2>/dev/null
+  return 0
+}
+
+check_mount(){
+  mount_system rw
+
+  tag=/system/etc/check-mount
+
+  echo "check-mount" > "$tag"
+
+  [ "$(cat "$tag")" != check-mount ] && exit 1
+
+  rm -f "$tag"
+
+  mount_system ro
+}
+
+check_install(){
+  # Check install state
+  case $(magisk -v) in
+    27.0:SYSTEM:R ) ;;
+    * )
+      [ -z "$(magisk -v)" ] || exit 1
+      ;;
+  esac
+
+  # Check mount system
+  check_mount
+}
+
+run_installer(){
+  # Default permissions
+  umask 022
+
+  if [ -d /sbin ]; then
+    MAGISKTMP=/sbin
+  else
+    MAGISKTMP=/debug_ramdisk
+  fi
+
+  ui_print "- Extracting Magisk files"
+  mount_system rw
+
+  mkdir -p /system/etc/magisk/chromeos/ 2>/dev/null
+
+  for file in $(ls ./magisk* ./*.sh) busybox stub.apk; do
+    cp -f ./"$file" /system/etc/magisk/"$file"
+  done
+
+  cp -r ./chromeos/* /system/etc/magisk/chromeos/
+
+  set_perm_recursive /system/etc/magisk/ 0 0 0750 0750
+
+  cat << 'END' > /system/etc/setup-magisk.sh
+#!/system/bin/sh
+# Magisk On System
+#默认权限
+umask 022
+#检测文件
+[ -f /sbin/magisk -o -f /debug_ramdisk/magisk ] && exit 1
+#检测目录
+if [ ! -d /data/adb/magisk/ ]; then
+  #创建目录
+  mkdir -p /data/adb/magisk/
+  #复制文件
+  cp -r /system/etc/magisk/* /data/adb/magisk/
+  #设置权限
+  chmod 755 -R /data/adb/magisk/
+fi
+#创建目录
+for dir in post-fs-data.d service.d; do
+  #创建目录
+  mkdir /data/adb/"$dir"/ 2>/dev/null
+done
+#创建文件
+cat << 'EOF' > /data/adb/post-fs-data.d/mount-modules.sh
+#!/system/bin/sh
+# Magisk On System
+#默认权限
+umask 022
+#挂载目录
+su -t "1" -c "umount -l $(magisk --path)/.magisk/modules; mount -o bind,shared /data/adb/modules $(magisk --path)/.magisk/modules"
+exit 0
+EOF
+#设置权限
+chmod 755 /data/adb/post-fs-data.d/mount-modules.sh
+#目标目录
+MAGISKTMP=/sbin
+#挂载分区
+if mount | grep -q rootfs; then
+  #挂载分区
+  mount -o rw,remount /
+  #删除目录
+  rm -rf /root/
+  #创建目录
+  mkdir -m 750 /root/
+  #链接文件
+  ln /sbin/* /root
+  #挂载分区
+  mount -o ro,remount /
+  mount -t tmpfs -o 'mode=0755' magisk /sbin
+  #设置上下文
+  chcon u:object_r:rootfs:s0 /sbin
+  #链接文件
+  ln -s /root/* /sbin
+elif [ -e /sbin/ ]; then
+  #挂载分区
+  mount -t tmpfs -o 'mode=0755' magisk /sbin
+  #设置上下文
+  chcon u:object_r:rootfs:s0 /sbin
+  #创建目录
+  mkdir -p /dev/sysroot/
+  #目标分区
+  block="$(target="$(mount | grep ' / ' | xargs -n 1 | head -n 1)"; [ "$target" = /dev/root ] && echo "/dev/block/vda1" || echo "$target")"
+  #挂载目录
+  mount -o ro "$block" /dev/sysroot
+  #挂载文件
+  for file in /dev/sysroot/sbin/*; do
+    #检测文件
+    [ ! -e "$file" ] && break
+    #挂载文件
+    if [ -L "$file" ]; then
+      #复制文件
+      cp -af "$file" /sbin
+    else
+      #创建文件
+      touch /sbin/"$(basename "$file")"
+      #挂载文件
+      mount -o bind "$file" /sbin/"$(basename "$file")"
+    fi
+  done
+  #卸载目录
+  umount -l /dev/sysroot/
+  #删除目录
+  rm -rf /dev/sysroot/
+else
+  #目标目录
+  MAGISKTMP=/debug_ramdisk
+  #挂载分区
+  mount -t tmpfs -o 'mode=0755' magisk /debug_ramdisk
+fi
+#检测挂载
+if ! grep -q ' /cache ' /proc/mounts; then
+  #挂载分区
+  mount -t tmpfs -o 'mode=0755' tmpfs /cache
+fi
+#创建目录
+for dir in block mirror worker; do
+  #创建目录
+  mkdir -p "$MAGISKTMP"/.magisk/"$dir"/
+done
+#切换目录
+cd /system/etc/magisk
+#创建文件
+touch "$MAGISKTMP"/.magisk/config
+#复制核心文件
+for file in magisk32 magisk64 magiskinit magiskpolicy; do
+  #复制文件
+  cp ./"$file" "$MAGISKTMP"/"$file" 2>/dev/null
+  #设置权限
+  chmod 755 "$MAGISKTMP"/"$file" 2>/dev/null
+done
+#设置权限
+chmod 750 "$MAGISKTMP"/magiskinit
+#切换目录
+cd "$MAGISKTMP"
+#链接文件
+[ -f "$MAGISKTMP"/magisk64 ] && ln -s ./magisk64 ./magisk || ln -s ./magisk32 ./magisk
+ln -s ./magisk ./resetprop
+ln -s ./magiskpolicy ./supolicy
+ln -s ./magisk ./su
+#切换目录
+cd /
+#检测状态
+if [ "$(getenforce)" != Disabled ]; then
+  #查找文件
+  for rule in $(find /data/adb/modules/ /data/adb/modules_update/ -name "sepolicy.rule" 2>/dev/null); do
+    #修补文件
+    patch="$patch --apply $rule"
+  done
+  #查找文件
+  for file in /sys/fs/selinux/policy /sepolicy /sepolicy_debug /sepolicy.unlocked /system/etc/selinux/precompiled_sepolicy /vendor/etc/selinux/precompiled_sepolicy /odm/etc/selinux/precompiled_sepolicy; do
+    #检测文件
+    [ ! -f "$file" ] && continue
+    #目标文件
+    sepolicy="$file"
+    #退出循环
+    break
+  done
+  #修补文件
+  "$MAGISKTMP"/magiskpolicy --load "$sepolicy" --live --magisk "$patch"
+fi
+exit 0
+END
+
+  set_perm /system/etc/setup-magisk.sh 0 0 0750
+
+  context="$(id -Z)"
+
+  [ -z "$context" ] && context=u:r:init:s0
+
+  cat << END > /system/etc/init/magisk.rc
+on post-fs-data
+    #挂载分区
+    exec $context 0 0 -- /system/bin/sh /system/etc/setup-magisk.sh
+    #Magisk
+    start logd
+    exec u:r:magisk:s0 0 0 -- $MAGISKTMP/magisk --post-fs-data
+
+on property:vold.decrypt=trigger_restart_framework
+    exec u:r:magisk:s0 0 0 -- $MAGISKTMP/magisk --service
+
+on nonencrypted
+    exec u:r:magisk:s0 0 0 -- $MAGISKTMP/magisk --service
+
+on property:sys.boot_completed=1
+    exec u:r:magisk:s0 0 0 -- $MAGISKTMP/magisk --boot-complete
+
+on property:init.svc.zygote=stopped
+    exec u:r:magisk:s0 0 0 -- $MAGISKTMP/magisk --zygote-restart
+END
+
+  set_perm /system/etc/init/magisk.rc 0 0 0644
+
+  mount_system ro
+
+  ui_print "- Launch Magisk Daemon"
+  cd /
+
+  sh /system/etc/setup-magisk.sh
+
+  "$MAGISKTMP"/magisk --post-fs-data
+  "$MAGISKTMP"/magisk --service
+  "$MAGISKTMP"/magisk --boot-complete
+}
+
+restore_system() {
+  mount_system rw
+
+  rm -rf \
+  /system/etc/magisk /system/etc/init/magisk.rc /system/etc/setup-magisk.sh
+
+  mount_system ro
+  return 0
+}
+
 run_uninstaller() {
   rm -rf /dev/tmp
   mkdir -p /dev/tmp/install

@@ -145,6 +145,9 @@ abstract class MagiskInstallImpl protected constructor(
                 val dest = File(installDir, script)
                 context.assets.open(script).writeTo(dest)
             }
+            // Extract manager.sh (app internal scripts)
+            val dest = File(installDir, "manager.sh")
+            context.resources.openRawResource(R.raw.manager).writeTo(dest)
             // Extract chromeos tools
             File(installDir, "chromeos").mkdir()
             for (file in listOf("futility", "kernel_data_key.vbprivk", "kernel.keyblock")) {
@@ -510,6 +513,25 @@ abstract class MagiskInstallImpl protected constructor(
 
     private fun flashBoot() = "direct_install $installDir $srcBoot".sh().isSuccess
 
+    /**
+     * System mode installation: do NOT patch boot image, instead copy magisk binaries
+     * into /system/etc/magisk and install setup-magisk.sh + magisk.rc (init.rc hooks).
+     * This works on LXC/container environments where /dev/block is inaccessible.
+     */
+    private fun systemInstall(): Boolean {
+        console.add("- Installing in System mode")
+        if (!extractFiles())
+            return false
+        // Source manager.sh (provides check_install / run_installer) then run the installer
+        val cmd = arrayOf(
+            "SYSTEMMODE=true LEGACYSAR=${Info.legacySAR}",
+            ". $installDir/manager.sh",
+            "check_install",
+            "run_installer $installDir"
+        )
+        return cmd.sh().isSuccess
+    }
+
     private fun postOTA(): Boolean {
         try {
             val bootctl = File.createTempFile("bootctl", null, context.cacheDir)
@@ -596,6 +618,13 @@ abstract class MagiskInstaller(
         logs: MutableList<String>
     ) : MagiskInstaller(console, logs) {
         override suspend fun operations() = direct()
+    }
+
+    class System(
+        console: MutableList<String>,
+        logs: MutableList<String>
+    ) : MagiskInstaller(console, logs) {
+        override suspend fun operations() = systemInstall()
     }
 
     class Emulator(
