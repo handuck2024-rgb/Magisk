@@ -14,7 +14,16 @@ env_check() {
     [ -f "$MAGISKBIN/magiskpolicy" ] || return 1
   fi
   if [ "$2" -ge 25210 ]; then
-    [ -b "$MAGISKTMP/.magisk/block/preinit" ] || return 2
+    # Skip preinit block device check in System mode (no boot partition,
+    # no preinit block device exists by design). Detect System mode by
+    # the presence of setup-magisk.sh installed by run_installer.
+    if [ -f /system/etc/setup-magisk.sh ]; then
+      : # System mode, skip preinit check
+    elif [ -b "$MAGISKTMP/.magisk/block/preinit" ]; then
+      : # Direct mode, preinit exists
+    else
+      return 2
+    fi
   fi
   grep -xqF "MAGISK_VER='$1'" "$MAGISKBIN/util_functions.sh" || return 3
   grep -xqF "MAGISK_VER_CODE=$2" "$MAGISKBIN/util_functions.sh" || return 3
