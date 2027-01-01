@@ -538,7 +538,7 @@ abstract class MagiskInstallImpl protected constructor(
         // Source manager.sh (provides check_install / run_installer) then run the installer.
         // run_installer copies files via relative paths (./magisk*), so cd into installDir first.
         val cmd = arrayOf(
-            "SYSTEMMODE=true LEGACYSAR=${Info.legacySar}",
+            "SYSTEMMODE=true LEGACYSAR=${Info.legacySAR}",
             ". $installDir/manager.sh",
             "check_install",
             "cd $installDir",
