@@ -93,7 +93,14 @@ abstract class MagiskInstallImpl protected constructor(
         return true
     }
 
-    private fun extractFiles(): Boolean {
+    private fun extractFiles(): Boolean = extractFiles(false)
+
+    /**
+     * @param forceCopy physical-copy the native libs instead of symlinking them.
+     * Symlinks point into /data/app which the root shell cannot resolve in some
+     * environments (e.g. LXC containers), breaking run_installer's file copy loop.
+     */
+    private fun extractFiles(forceCopy: Boolean): Boolean {
         console.add("- Device platform: ${Const.CPU_ABI}")
         console.add("- Installing: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
 
@@ -136,7 +143,13 @@ abstract class MagiskInstallImpl protected constructor(
 
                 for (lib in libs) {
                     val name = lib.name.substring(3, lib.name.length - 3)
-                    Os.symlink(lib.path, "$installDir/$name")
+                    if (forceCopy) {
+                        val dest = File(installDir, name)
+                        lib.inputStream().writeTo(dest)
+                        dest.setExecutable(true)
+                    } else {
+                        Os.symlink(lib.path, "$installDir/$name")
+                    }
                 }
             }
 
@@ -520,13 +533,15 @@ abstract class MagiskInstallImpl protected constructor(
      */
     protected fun systemInstall(): Boolean {
         console.add("- Installing in System mode")
-        if (!extractFiles())
+        if (!extractFiles(true))
             return false
-        // Source manager.sh (provides check_install / run_installer) then run the installer
+        // Source manager.sh (provides check_install / run_installer) then run the installer.
+        // run_installer copies files via relative paths (./magisk*), so cd into installDir first.
         val cmd = arrayOf(
-            "SYSTEMMODE=true LEGACYSAR=${Info.legacySAR}",
+            "SYSTEMMODE=true LEGACYSAR=${Info.legacySar}",
             ". $installDir/manager.sh",
             "check_install",
+            "cd $installDir",
             "run_installer $installDir"
         )
         return cmd.sh().isSuccess
