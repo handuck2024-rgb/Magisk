@@ -23,6 +23,7 @@ import com.topjohnwu.magisk.core.utils.MediaStoreUtils.outputStream
 import com.topjohnwu.magisk.databinding.set
 import com.topjohnwu.magisk.events.SnackbarEvent
 import com.topjohnwu.superuser.CallbackList
+import com.topjohnwu.superuser.Shell
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -68,6 +69,8 @@ class FlashViewModel : BaseViewModel() {
                 Const.Value.FLASH_MAGISK -> {
                     if (Info.isEmulator)
                         MagiskInstaller.Emulator(outItems, logItems).exec()
+                    else if (!bootImageAvailable())
+                        MagiskInstaller.System(outItems, logItems).exec()
                     else
                         MagiskInstaller.Direct(outItems, logItems).exec()
                 }
@@ -90,6 +93,19 @@ class FlashViewModel : BaseViewModel() {
 
     private fun onResult(success: Boolean) {
         _state.value = if (success) State.SUCCESS else State.FAILED
+    }
+
+    /**
+     * Check whether a boot image partition is accessible.
+     * Returns false in LXC/container environments where /dev/block is not available,
+     * making Direct installation impossible - System mode is required instead.
+     */
+    private fun bootImageAvailable(): Boolean {
+        val out = mutableListOf<String>()
+        Shell.cmd("find_boot_image; echo \"\$BOOTIMAGE\"")
+            .add("if [ ! -z \"\$BOOTIMAGE\" ] && [ -e \"\$BOOTIMAGE\" ]; then echo AVAILABLE; else echo NO; fi")
+            .to(out).exec()
+        return out.any { it.contains("AVAILABLE") }
     }
 
     fun onMenuItemClicked(item: MenuItem): Boolean {
