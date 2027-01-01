@@ -150,27 +150,7 @@ class HomeViewModel(
     private suspend fun ensureEnv() {
         if (magiskState == State.INVALID || checkedEnv) return
         val cmd = "env_check ${Info.env.versionString} ${Info.env.versionCode}"
-        val result = Shell.cmd(cmd).await()
-        val code = result.code
-        // DEBUG: dump shell environment via root shell (APP process lacks /data/local/tmp write perm)
-        runCatching {
-            val debug = Shell.cmd(
-                "echo code=$code",
-                "echo MAGISKBIN=[\$MAGISKBIN]",
-                "echo NVBASE=[\$NVBASE]",
-                "type env_check 2>&1 | head -1",
-                "ls /data/adb/magisk/ 2>&1 | head -3",
-                "grep MAGISK_VER /data/adb/magisk/util_functions.sh 2>&1 | head -2"
-            ).await()
-            val dump = buildString {
-                appendLine("ensureEnv: cmd='$cmd' code=$code")
-                appendLine("versionString=[${Info.env.versionString}] versionCode=${Info.env.versionCode}")
-                debug.out.forEach { appendLine(it) }
-            }
-            // Write via root shell (has permission) + logcat fallback
-            Shell.cmd("cat > /data/local/tmp/env_debug.txt << 'ENVDUMP'\n$dump\nENVDUMP").exec()
-            android.util.Log.e("MagiskEnvDebug", dump)
-        }
+        val code = Shell.cmd(cmd).await().code
         if (code != 0) {
             EnvFixDialog(this, code).show()
         }
