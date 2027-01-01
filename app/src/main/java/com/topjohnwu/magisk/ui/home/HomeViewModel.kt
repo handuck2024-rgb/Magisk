@@ -91,11 +91,6 @@ class HomeViewModel(
         private var autoInstallDone = false
     }
 
-    /** True while the auto-install triggered on app open is in progress. */
-    @get:Bindable
-    var autoInstalling = false
-        set(value) = set(value, field, { field = it }, BR.autoInstalling)
-
     override suspend fun doLoadWork() {
         appState = State.LOADING
 
@@ -103,11 +98,9 @@ class HomeViewModel(
         // automatically and prompt for reboot. Skip when already installed.
         if (!autoInstallDone && !Info.env.isActive && Shell.getShell().isRoot) {
             autoInstallDone = true
-            autoInstalling = true
             val outItems = mutableListOf<String>()
             val logs = mutableListOf<String>()
             val success = MagiskInstaller.System(outItems, logs).exec()
-            autoInstalling = false
             if (success) {
                 toast(R.string.auto_install_done, Toast.LENGTH_LONG)
                 reboot()
