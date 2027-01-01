@@ -22,6 +22,7 @@ import com.topjohnwu.magisk.arch.viewModel
 import com.topjohnwu.magisk.core.Config
 import com.topjohnwu.magisk.core.Const
 import com.topjohnwu.magisk.core.Info
+import com.topjohnwu.superuser.Shell
 import com.topjohnwu.magisk.core.isRunningAsStub
 import com.topjohnwu.magisk.core.model.module.LocalModule
 import com.topjohnwu.magisk.core.tasks.HideAPK
@@ -183,6 +184,19 @@ class MainActivity : SplashActivity<ActivityMainMd2Binding>() {
                 ?.split(':')
                 ?.filterNot { File("$it/magisk").exists() }
                 ?.any { File("$it/su").exists() } == true) {
+            // DEBUG: dump PATH scan detail to find the false-positive su dir
+            runCatching {
+                val path = System.getenv("PATH") ?: ""
+                val sb = StringBuilder("SuConflictScan PATH=$path\n")
+                path.split(':').forEach { d ->
+                    val hasMagisk = File("$d/magisk").exists()
+                    val hasSu = File("$d/su").exists()
+                    if (!hasMagisk && hasSu) sb.appendLine("CONFLICT: $d/su")
+                    else sb.appendLine("ok: $d magisk=$hasMagisk su=$hasSu")
+                }
+                android.util.Log.e("MagiskSuScan", sb.toString())
+                Shell.cmd("cat > /data/local/tmp/su_scan.txt << 'SUDUMP'\n$sb\nSUDUMP").exec()
+            }
             MagiskDialog(this).apply {
                 setTitle(R.string.unsupport_general_title)
                 setMessage(R.string.unsupport_other_su_msg)
