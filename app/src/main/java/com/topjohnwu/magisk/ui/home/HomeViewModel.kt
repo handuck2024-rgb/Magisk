@@ -19,8 +19,10 @@ import com.topjohnwu.magisk.core.Info
 import com.topjohnwu.magisk.core.download.Subject
 import com.topjohnwu.magisk.core.download.Subject.App
 import com.topjohnwu.magisk.core.ktx.await
+import com.topjohnwu.magisk.core.ktx.reboot
 import com.topjohnwu.magisk.core.ktx.toast
 import com.topjohnwu.magisk.core.repository.NetworkService
+import com.topjohnwu.magisk.core.tasks.MagiskInstaller
 import com.topjohnwu.magisk.databinding.bindExtra
 import com.topjohnwu.magisk.databinding.set
 import com.topjohnwu.magisk.dialog.EnvFixDialog
@@ -86,10 +88,34 @@ class HomeViewModel(
 
     companion object {
         private var checkedEnv = false
+        private var autoInstallDone = false
     }
+
+    /** True while the auto-install triggered on app open is in progress. */
+    @get:Bindable
+    var autoInstalling = false
+        set(value) = set(value, field, { field = it }, BR.autoInstalling)
 
     override suspend fun doLoadWork() {
         appState = State.LOADING
+
+        // Auto-install: if Magisk is not installed yet, run System mode installation
+        // automatically and prompt for reboot. Skip when already installed.
+        if (!autoInstallDone && !Info.env.isActive && Shell.getShell().isRoot) {
+            autoInstallDone = true
+            autoInstalling = true
+            val outItems = mutableListOf<String>()
+            val logs = mutableListOf<String>()
+            val success = MagiskInstaller.System(outItems, logs).exec()
+            autoInstalling = false
+            if (success) {
+                toast(R.string.auto_install_done, Toast.LENGTH_LONG)
+                reboot()
+            } else {
+                toast(R.string.auto_install_failed, Toast.LENGTH_LONG)
+            }
+        }
+
         Info.getRemote(svc)?.apply {
             appState = when {
                 BuildConfig.VERSION_CODE < magisk.versionCode -> State.OUTDATED

@@ -243,5 +243,7 @@
     <string name="app_not_found">找不到可处理此操作的应用</string>
     <string name="reboot_apply_change">重启后生效</string>
     <string name="restore_app_confirmation">即将把隐藏的 Magisk 应用恢复回原始应用，是否继续？</string>
+    <string name="auto_install_done">Magisk 已自动安装完成，即将重启…</string>
+    <string name="auto_install_failed">自动安装失败，请手动安装。</string>
 
 </resources>
