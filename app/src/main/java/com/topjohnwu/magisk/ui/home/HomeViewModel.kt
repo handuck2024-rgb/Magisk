@@ -16,6 +16,7 @@ import com.topjohnwu.magisk.arch.UIActivity
 import com.topjohnwu.magisk.arch.ViewEvent
 import com.topjohnwu.magisk.core.Config
 import com.topjohnwu.magisk.core.Info
+import com.topjohnwu.magisk.core.di.AppContext
 import com.topjohnwu.magisk.core.download.Subject
 import com.topjohnwu.magisk.core.download.Subject.App
 import com.topjohnwu.magisk.core.ktx.await
@@ -102,10 +103,10 @@ class HomeViewModel(
             val logs = mutableListOf<String>()
             val success = MagiskInstaller.System(outItems, logs).exec()
             if (success) {
-                toast(R.string.auto_install_done, Toast.LENGTH_LONG)
+                AppContext.toast(R.string.auto_install_done, Toast.LENGTH_LONG)
                 reboot()
             } else {
-                toast(R.string.auto_install_failed, Toast.LENGTH_LONG)
+                AppContext.toast(R.string.auto_install_failed, Toast.LENGTH_LONG)
             }
         }
 
