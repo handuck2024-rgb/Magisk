@@ -152,7 +152,7 @@ class HomeViewModel(
         val cmd = "env_check ${Info.env.versionString} ${Info.env.versionCode}"
         val result = Shell.cmd(cmd).await()
         val code = result.code
-        // DEBUG: dump app shell environment for diagnosis
+        // DEBUG: dump shell environment via root shell (APP process lacks /data/local/tmp write perm)
         runCatching {
             val debug = Shell.cmd(
                 "echo code=$code",
@@ -162,11 +162,14 @@ class HomeViewModel(
                 "ls /data/adb/magisk/ 2>&1 | head -3",
                 "grep MAGISK_VER /data/adb/magisk/util_functions.sh 2>&1 | head -2"
             ).await()
-            java.io.File("/data/local/tmp/env_debug.txt").writeText(
-                "ensureEnv: cmd='$cmd' code=$code out=${debug.out}\n" +
-                "env=${debug.out.joinToString(" | ")}\n" +
-                "versionString=[${Info.env.versionString}] versionCode=${Info.env.versionCode}\n"
-            )
+            val dump = buildString {
+                appendLine("ensureEnv: cmd='$cmd' code=$code")
+                appendLine("versionString=[${Info.env.versionString}] versionCode=${Info.env.versionCode}")
+                debug.out.forEach { appendLine(it) }
+            }
+            // Write via root shell (has permission) + logcat fallback
+            Shell.cmd("cat > /data/local/tmp/env_debug.txt << 'ENVDUMP'\n$dump\nENVDUMP").exec()
+            android.util.Log.e("MagiskEnvDebug", dump)
         }
         if (code != 0) {
             EnvFixDialog(this, code).show()
